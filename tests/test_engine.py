@@ -45,3 +45,30 @@ def test_hybrid_not_slower_than_baseline():
     scs = build_scenarios(days=10)
     s = an.summarize(an.compare(scs, 5))
     assert s.loc[scs[2].name, "cycle_mean_h"] < s.loc[scs[0].name, "cycle_mean_h"]
+
+
+def test_breaks_slow_down_and_keep_everything_processed():
+    from dataclasses import replace
+    sc = build_scenarios(days=5)[0]
+    a = run_once(sc, 3).invoices
+    b = run_once(replace(sc, break_min=60), 3).invoices
+    assert b.id.is_unique and len(b) == b.id.max() + 1        # aucune facture perdue ou tronquée
+    assert b.cycle_min.mean() > a.cycle_min.mean()
+
+
+def test_month_end_peak_adds_arrivals_and_wait():
+    from dataclasses import replace
+    sc = build_scenarios(days=20)[0]
+    flat = run_once(sc, 4).invoices
+    peak = run_once(replace(sc, peak_days=3, peak_factor=2.0), 4).invoices
+    assert len(peak) > len(flat)
+    late = peak[peak.arrival >= 17 * 480]
+    assert len(late) > 1.5 * len(flat[flat.arrival >= 17 * 480])
+
+
+def test_utilisation_bounded_with_breaks_and_peak():
+    from dataclasses import replace
+    for sc in build_scenarios(days=5):
+        sc = replace(sc, break_min=45, peak_days=2, peak_factor=1.5)
+        k = an.compute_kpis(sc, run_once(sc, 2))
+        assert all(0 <= v <= 1.0001 for key, v in k.items() if key.startswith("util_"))
