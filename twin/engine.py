@@ -38,7 +38,7 @@ def run_once(sc: Scenario, seed: int = 0) -> SimResult:
     rng = np.random.default_rng(seed)
     env = simpy.Environment()
     roles = {r.name: r for r in sc.roles}
-    resources = {r.name: simpy.Resource(env, capacity=r.capacity) for r in sc.roles}
+    resources = {r.name: simpy.PriorityResource(env, capacity=r.capacity) for r in sc.roles}
     busy = defaultdict(float)
     labour = defaultdict(float)
     unit = defaultdict(float)
@@ -54,7 +54,7 @@ def run_once(sc: Scenario, seed: int = 0) -> SimResult:
         if act.fallback is not None and rng.random() < act.fallback_rate:
             use = act.fallback
         t_ask = env.now
-        with resources[use.role].request() as req:
+        with resources[use.role].request(priority=0) as req:
             yield req
             wait = env.now - t_ask
             dur = _lognormal(rng, use.mean_min, use.cv)
@@ -85,16 +85,43 @@ def run_once(sc: Scenario, seed: int = 0) -> SimResult:
         rec["residual_error"] = bool(err)
         records.append(dict(rec))
 
+    day_min = sc.hours_per_day * 60.0
+    peaked = sc.peak_days > 0 and sc.peak_factor != 1.0
+    max_factor = max(1.0, sc.peak_factor)
+
+    def rate_factor(t: float) -> float:
+        day_in_month = int(t // day_min) % 20
+        return sc.peak_factor if day_in_month >= 20 - sc.peak_days else 1.0
+
     def arrivals():
         i = 0
         while True:
-            yield env.timeout(rng.exponential(mean_gap))
+            # Sans pic : Poisson homogène. Avec pic : amincissement (thinning) d'un Poisson de cadence max.
+            yield env.timeout(rng.exponential(mean_gap / (max_factor if peaked else 1.0)))
             if env.now >= horizon:
                 return
+            if peaked and rng.random() >= rate_factor(env.now) / max_factor:
+                continue
             env.process(invoice(i))
             i += 1
 
+    def breaks(role):
+        """Pause quotidienne : une personne par poste, prioritaire sur la file mais sans interrompre une tâche."""
+        for day in range(sc.days):
+            yield env.timeout(max(0.0, day * day_min + sc.break_start_h * 60.0 - env.now))
+            for _ in range(role.capacity):
+                env.process(take_break(role.name))
+
+    def take_break(name):
+        with resources[name].request(priority=-1) as req:
+            yield req
+            yield env.timeout(sc.break_min)
+
     env.process(arrivals())
+    if sc.break_min > 0:
+        for r in sc.roles:
+            if r.is_human:
+                env.process(breaks(r))
     env.run()  # s'arrête quand toutes les factures sont traitées (pas de troncature)
 
     df = pd.DataFrame(records)
