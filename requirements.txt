@@ -1,0 +1,5 @@
+simpy>=4.1
+numpy>=1.26
+pandas>=2.1
+streamlit>=1.50
+pytest>=8.0
