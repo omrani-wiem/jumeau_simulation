@@ -1,5 +1,7 @@
 """Tableau de bord Streamlit : comparaison de 3 scénarios d'un processus de traitement de factures.
 DONNÉES SYNTHÉTIQUES — hypothèses modifiables dans la barre latérale."""
+from dataclasses import replace
+
 import pandas as pd
 import streamlit as st
 
@@ -17,25 +19,33 @@ with st.sidebar:
     err = st.slider("Taux d'erreur de saisie humaine", 0.0, 0.20, 0.06, 0.01, format="%.2f")
     days = st.slider("Durée simulée (jours ouvrés)", 5, 40, 20)
     n_rep = st.slider("Réplications", 5, 40, 20, help="Plus il y en a, plus les intervalles de confiance sont serrés.")
+    st.subheader("Réalisme (optionnel)")
+    break_min = st.slider("Pause déjeuner humaine (min/jour)", 0, 90, 0, 15)
+    peak_days = st.slider("Pic de fin de mois : nb de jours", 0, 5, 0)
+    peak_factor = st.slider("Pic de fin de mois : × cadence", 1.0, 3.0, 1.0, 0.25)
     st.caption("Chaque réplication = une simulation avec un autre tirage aléatoire.")
 
 
+def realistic(scs, break_min, peak_days, peak_factor):
+    return [replace(s, break_min=break_min, peak_days=peak_days, peak_factor=peak_factor) for s in scs]
+
+
 @st.cache_data(show_spinner="Simulation en cours…")
-def run_all(arrival, err, days, n_rep):
-    scs = list(build_scenarios(arrival, err, days))
+def run_all(arrival, err, days, n_rep, break_min, peak_days, peak_factor):
+    scs = realistic(build_scenarios(arrival, err, days), break_min, peak_days, peak_factor)
     summ = an.summarize(an.compare(scs, n_rep))
     return scs, summ, an.recommendations(scs, summ)
 
 
 @st.cache_data(show_spinner="Analyse de sensibilité (≈ 20-40 s)…")
-def run_sens(arrival, err, days):
-    scs = list(build_scenarios(arrival, err, days))
+def run_sens(arrival, err, days, break_min, peak_days, peak_factor):
+    scs = realistic(build_scenarios(arrival, err, days), break_min, peak_days, peak_factor)
     vol = an.sensitivity(scs, "volume", [0.6, 0.8, 1.0, 1.2, 1.4], n_rep=6)
     erreur = an.sensitivity(scs, "error", [0.5, 1.0, 1.5, 2.0, 3.0], n_rep=6)
     return vol, erreur
 
 
-scs, summ, reco = run_all(arrival, err, days, n_rep)
+scs, summ, reco = run_all(arrival, err, days, n_rep, break_min, peak_days, peak_factor)
 base, hybrid = scs[0].name, scs[-1].name
 
 tab1, tab2, tab3, tab4, tab5 = st.tabs(
@@ -94,7 +104,7 @@ with tab3:
     st.write("Chaque paramètre varie **seul** (facteur multiplicatif sur le scénario courant). "
              "Le calcul est plus long : il se lance à la demande.")
     if st.button("Lancer l'analyse de sensibilité"):
-        st.session_state["sens"] = run_sens(arrival, err, days)
+        st.session_state["sens"] = run_sens(arrival, err, days, break_min, peak_days, peak_factor)
     if "sens" in st.session_state:
         vol, erreur = st.session_state["sens"]
         metric = st.selectbox("Indicateur", {
@@ -131,6 +141,6 @@ with tab5:
                                        for a in s.activities]), hide_index=True)
     st.markdown("""
 **Limites assumées** : données et paramètres synthétiques ; arrivées de Poisson et durées lognormales ;
-journée continue (pas de pauses/absences) ; coût = temps actif × taux horaire (+ licences, coûts unitaires,
+journée continue par défaut (pauses et pics de fin de mois en option dans la barre latérale ; pas d'absences) ; coût = temps actif × taux horaire (+ licences, coûts unitaires,
 pénalité d'erreur) ; l'IA est modélisée par ses effets (durée, détection, coût) et non simulée.
 """)

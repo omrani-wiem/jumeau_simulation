@@ -30,7 +30,7 @@ twin/config.py     paramètres (rôles, activités, scénarios, mise à l'échel
 twin/engine.py     moteur SimPy : files d'attente, ressources par rôle, reprises, erreurs
 twin/analysis.py   KPI, réplications + IC 95 %, goulet, sensibilité, recommandations
 app.py             dashboard Streamlit (5 onglets)
-tests/             reproductibilité, conservation du temps, bornes, cohérence métier
+tests/             reproductibilité, conservation du temps, bornes, cohérence métier, pauses, pics
 ```
 
 ## Modèle en bref
@@ -42,6 +42,10 @@ tests/             reproductibilité, conservation du temps, bornes, cohérence 
 - **ETP** = heures actives / heures ouvrées de la période.
 - **Réplications** (20 par défaut) avec graines distinctes ; moyenne ± IC 95 %.
 - Le système est **drainé** en fin de période (aucune facture tronquée).
+- **Réalisme optionnel** (désactivé par défaut, réglable dans la barre latérale ou via `Scenario`) :
+  `break_min` (pause déjeuner des rôles humains, prise sans interrompre une tâche) et
+  `peak_days` / `peak_factor` (pic d'arrivées sur les derniers jours d'un mois de 20 jours ouvrés,
+  par amincissement d'un Poisson). Les résultats de référence ci-dessous sont sans ces options.
 
 ## Résultats de référence (12 factures/h, 20 jours, 20 réplications)
 
@@ -65,10 +69,28 @@ Validation : **Conserver** (humain par conception ; à simplifier si elle devien
 
 ## Limites assumées
 
-Paramètres inventés ; journée continue (pas de pauses ni d'absences) ; pas de saisonnalité (fin de mois) ;
-l'agent IA est modélisé par ses *effets* (durée, détection, coût) et non simulé ; coût à l'usage
-(pas de coût de capacité inutilisée). Pistes : calibrer sur un journal d'événements réel (process mining),
-ajouter des pics d'arrivée, optimiser les effectifs par scénario.
+- Paramètres inventés (données synthétiques).
+- **L'agent IA est modélisé par ses effets** (durée, détection, coût) et **non simulé** : pas d'hallucinations,
+  de dérive ni de variabilité propre au modèle.
+- Pauses et pics de fin de mois : **disponibles en option mais non utilisés dans les résultats de référence**.
+  Les pauses sont simplifiées (une par poste, toutes à la même heure, pas d'absences ni de congés).
+- Coût à l'usage (pas de coût de capacité inutilisée) ; effectifs identiques d'un scénario à l'autre.
+- Pistes : calibrer sur un journal d'événements réel (process mining), optimiser les effectifs par scénario.
+
+## Points à connaître
+
+- **Corrections en cours de route** : mes premières règles de recommandation donnaient des conclusions fausses
+  (mauvais libellé de levier pour la saisie, validation classée « à simplifier » à tort). Règle actuelle :
+  un levier est retenu si le coût baisse d'au moins 30 % **ou** si l'attente baisse d'au moins 50 %.
+- **Pour l'entretien** : savoir expliquer **pourquoi le contrôle est le goulet** (utilisation ≈ 88 %, ≈ 62 % de
+  l'attente) **et pourquoi le RPA seul ne le règle pas** (il n'agit que sur la saisie ; le contrôle reste saturé).
+  Ce raisonnement compte plus que les chiffres, qui dépendent des hypothèses.
+- **Robustesse** : avec pauses (60 min) et pic de fin de mois (3 jours à ×2), les leviers retenus restent les mêmes
+  (RPA sur la saisie, agent IA sur le contrôle) ; la validation passe en « Simplifier ». Les cycles s'allongent
+  fortement en humain (≈ 6,7 h) mais restent ≈ 1,5 h en hybride.
+- **Non testé : le build Docker.** Le `Dockerfile` est standard, mais l'image n'a pas été construite (pas de démon Docker
+  disponible dans mon environnement). Ce qui a été vérifié : tests (`pytest`, 9 passent) et démarrage de l'application
+  avec réponse `ok` sur `/_stcore/health`. Lancez `docker build -t jumeau-factures .` de votre côté.
 
 ## Formulation pour le CV
 
