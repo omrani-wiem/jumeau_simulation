@@ -43,6 +43,11 @@ class Scenario:
     hours_per_day: float = 8.0
     error_penalty: float = 45.0   # coût d'une erreur résiduelle (litige, doublon, retard)
     max_rework: int = 2
+    # --- réalisme optionnel (désactivé par défaut : les résultats de référence ne changent pas)
+    break_min: float = 0.0        # pause déjeuner des rôles humains (min/jour), prise sans interrompre une tâche
+    break_start_h: float = 4.0    # heure de la pause, en heures après le début de journée
+    peak_days: int = 0            # nb de derniers jours ouvrés du mois (cycle de 20 j) en pic d'arrivées
+    peak_factor: float = 1.0      # multiplicateur de cadence pendant le pic
 
 
 ACTIVITY_ORDER = ["reception", "saisie", "controle", "validation", "paiement"]
